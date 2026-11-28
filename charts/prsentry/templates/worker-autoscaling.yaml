@@ -1,0 +1,29 @@
+{{- if .Values.worker.autoscaling.enabled }}
+{{- $autoscaling := .Values.worker.autoscaling }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "prsentry.fullname" . }}-worker
+  labels:
+    {{- include "prsentry.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: {{ include "prsentry.fullname" . }}-worker
+  minReplicaCount: {{ $autoscaling.minReplicas }}
+  maxReplicaCount: {{ $autoscaling.maxReplicas }}
+  fallback:
+    failureThreshold: 3
+    replicas: {{ $autoscaling.fallbackReplicas }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 120
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: {{ $autoscaling.prometheusAddress }}
+        query: sum(max by (state) (prsentry_queue_jobs{namespace="{{ .Release.Namespace }}", queue="review", state=~"waiting|active"}))
+        threshold: {{ $autoscaling.jobsPerWorker | quote }}
+{{- end }}

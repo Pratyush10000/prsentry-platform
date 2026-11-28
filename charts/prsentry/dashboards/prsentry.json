@@ -103,7 +103,7 @@
     {
       "type": "timeseries",
       "id": 6,
-      "title": "Jobs by queue and state",
+      "title": "Queue and workers",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 16, "x": 0, "y": 10},
       "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
@@ -117,6 +117,20 @@
           "refId": "A",
           "expr": "max by (queue, state) (prsentry_queue_jobs{state=~'waiting|active|delayed'})",
           "legendFormat": "{{queue}} {{state}}",
+          "range": true
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "refId": "B",
+          "expr": "sum(kube_deployment_status_replicas_available{namespace='prsentry', deployment='prsentry-worker'})",
+          "legendFormat": "workers running",
+          "range": true
+        },
+        {
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "refId": "C",
+          "expr": "max(kube_horizontalpodautoscaler_status_desired_replicas{namespace='prsentry', horizontalpodautoscaler='keda-hpa-prsentry-worker'})",
+          "legendFormat": "workers wanted by KEDA",
           "range": true
         }
       ],
