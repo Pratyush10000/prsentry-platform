@@ -70,3 +70,6 @@ containerSecurityContext:
   readOnlyRootFilesystem: true
   capabilities:
     drop: ["ALL"]
+
+monitoring:
+  enabled: true

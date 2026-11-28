@@ -1,0 +1,109 @@
+{{- if (.Values.monitoring).enabled }}
+{{- $fullname := include "prsentry.fullname" . }}
+{{- range $component, $port := dict "api" "http" "worker" "metrics" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $fullname }}-{{ $component }}
+  labels:
+    {{- include "prsentry.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "prsentry.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $component }}
+  podMetricsEndpoints:
+    - port: {{ $port }}
+      path: /metrics
+{{- end }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "prsentry.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: prsentry
+      labels:
+        namespace: {{ .Release.Namespace }}
+      rules:
+        - alert: PRSentryReviewsFailing
+          expr: sum(increase(prsentry_reviews_total{outcome="failed"}[15m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: Reviews are failing
+            description: At least one review job failed all its attempts in the last 15 minutes. Check the worker logs and the dead-letter queue.
+        - alert: PRSentryReviewFailureRateHigh
+          expr: |-
+            sum(rate(prsentry_reviews_total{outcome="failed"}[30m]))
+              / sum(rate(prsentry_reviews_total{outcome=~"completed|failed"}[30m])) > 0.5
+            and sum(increase(prsentry_reviews_total{outcome="failed"}[30m])) > 2
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: Most reviews are failing
+            description: '{{`{{ $value | humanizePercentage }}`}} of the reviews that finished in the last 30 minutes failed.'
+        - alert: PRSentryReviewBacklog
+          expr: max(prsentry_queue_jobs{queue="review", state="waiting"}) > 10
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Review queue is backing up
+            description: '{{`{{ $value }}`}} review jobs have been waiting for a worker for more than 10 minutes.'
+        - alert: PRSentryDeadLetterJobs
+          expr: max(delta(prsentry_queue_jobs{queue="dead", state="waiting"}[15m])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: Jobs moved to the dead-letter queue
+            description: Review jobs that failed every attempt were added to the dead-letter queue in the last 15 minutes.
+        - alert: PRSentryAPIDown
+          expr: absent(up{job="{{ .Release.Namespace }}/{{ $fullname }}-api"} == 1)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: PRSentry API is down
+            description: No API pod has answered a metrics scrape for 2 minutes, so GitHub webhooks are not being received.
+        - alert: PRSentryWorkerDown
+          expr: absent(up{job="{{ .Release.Namespace }}/{{ $fullname }}-worker"} == 1)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: PRSentry worker is down
+            description: No worker pod has answered a metrics scrape for 2 minutes, so queued reviews are not being processed.
+        - alert: PRSentryWebhookSignatureFailures
+          expr: sum(increase(prsentry_webhooks_total{result="bad_signature"}[10m])) > 5
+          labels:
+            severity: warning
+          annotations:
+            summary: Webhooks rejected for a bad signature
+            description: More than 5 webhook deliveries in 10 minutes had a wrong signature. The webhook secret in GitHub and in the cluster may differ, or someone is probing the endpoint.
+        - alert: PRSentryLLMCostHigh
+          expr: sum(increase(prsentry_llm_cost_usd_total[1h])) > 1
+          labels:
+            severity: warning
+          annotations:
+            summary: LLM spend is high
+            description: 'Estimated LLM spend in the last hour is {{`{{ printf "%.2f" $value }}`}} USD.'
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-dashboard
+  labels:
+    {{- include "prsentry.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+data:
+  prsentry.json: |-
+    {{- .Files.Get "dashboards/prsentry.json" | nindent 4 }}
+{{- end }}
+
