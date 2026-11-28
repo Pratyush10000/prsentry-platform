@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prsentry
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Pratyush10000/prsentry-platform.git
+    targetRevision: main
+    path: charts/prsentry
+    helm:
+      releaseName: prsentry
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prsentry
+  syncPolicy:
+    automated:
+      enabled: true
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: restricted
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  revisionHistoryLimit: 10

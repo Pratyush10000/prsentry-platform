@@ -1,0 +1,14 @@
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
+
+applicationSet:
+  replicas: 0
+
+configs:
+  cm:
+    application.resourceTrackingMethod: annotation
+    timeout.reconciliation: 60s
+    timeout.reconciliation.jitter: 0s

@@ -2,9 +2,30 @@
 
 Deployment setup for [PRSentry](https://github.com/Pratyush10000/prsentry), an AI pull-request reviewer. The app code lives in the `prsentry` repo; this repo holds only how it runs (the usual GitOps split between an app repo and a config repo).
 
-## Step 2: PRSentry on a local Kubernetes cluster
+| Folder | What it is |
+|---|---|
+| [`charts/prsentry`](charts/prsentry) | Helm chart for PRSentry |
+| [`argocd`](argocd) | Argo CD install values and the Application that deploys the chart |
 
-A one-node [k3d](https://k3d.io) cluster (k3s in Docker) runs the Helm chart in [`charts/prsentry`](charts/prsentry):
+## How a change reaches the cluster
+
+```
+push to prsentry main
+  → CI: tests, then builds the image on an amd64 and an arm64 runner,
+        scans each with Trivy and pushes it only if the scan passes,
+        then publishes one multi-arch tag ghcr.io/pratyush10000/prsentry:<commit>
+  → CI commits that tag to charts/prsentry/values.yaml in this repo
+  → Argo CD notices the commit (it checks every 60 s) and rolls out the new pods
+```
+
+- **Git is the source of truth.** Argo CD keeps the cluster equal to this repo. A change made by hand (for example `kubectl scale`) is put back within seconds (self-heal), and objects removed from Git are removed from the cluster (prune).
+- **Rollback is a Git revert:** `git revert <deploy commit> && git push`, and Argo CD deploys the previous image.
+- **Least privilege for CI.** CI writes here with an SSH deploy key that can write to this one repo only. The key is an environment secret of the `production` environment in the app repo, and only jobs on `main` can use that environment, so pull requests never see it. CI never gets credentials for the cluster: Argo CD pulls from Git.
+- **Forward only.** Before committing, CI checks that the new commit is newer than the deployed one, so an older CI run can never roll the cluster back by accident.
+
+## The chart
+
+A one-node [k3d](https://k3d.io) cluster (k3s in Docker) runs [`charts/prsentry`](charts/prsentry):
 
 | Component | Kind | Notes |
 |---|---|---|
@@ -22,23 +43,15 @@ Security and reliability choices:
 - The API and worker wait for MongoDB and Redis before starting, so a fresh install has no crash-restarts. The API is "ready" only while MongoDB and Redis answer, and is restarted only if it stops answering HTTP itself.
 - Updating the app image restarts only the API and worker pods, never the databases.
 
-### Run it
+## Run it
 
-Requirements: Docker Desktop running, Homebrew, git, kubectl, and the app repo cloned next to this one.
+Requirements: Docker Desktop running, Homebrew, git and kubectl.
 
 ```bash
-brew install k3d helm
-git clone https://github.com/Pratyush10000/prsentry ../prsentry
+brew install k3d helm argocd
 
 k3d cluster create prsentry --servers 1 --agents 0 \
   --api-port 127.0.0.1:6550 -p "127.0.0.1:8080:80@loadbalancer" --wait
-
-# CI publishes linux/amd64 images only (arm64 comes in step 3), so on an
-# Apple Silicon Mac build the same commit locally and load it into the cluster:
-SHA=$(grep '^  tag:' charts/prsentry/values.yaml | awk '{print $2}')
-git -C ../prsentry archive "$SHA" | docker build -t ghcr.io/pratyush10000/prsentry:$SHA -
-k3d image import ghcr.io/pratyush10000/prsentry:$SHA -c prsentry
-docker rmi ghcr.io/pratyush10000/prsentry:$SHA
 
 kubectl create namespace prsentry
 kubectl label namespace prsentry pod-security.kubernetes.io/enforce=restricted
@@ -48,13 +61,29 @@ printf 'GITHUB_TOKEN=\nGITHUB_WEBHOOK_SECRET=\nAI_API_KEY=\nADMIN_TOKEN=\n' > .e
 kubectl -n prsentry create secret generic prsentry-secrets --from-env-file=.env.k3d
 rm .env.k3d
 
-helm upgrade --install prsentry charts/prsentry -n prsentry --wait
+helm upgrade --install argocd oci://ghcr.io/argoproj/argo-helm/argo-cd --version 10.20.0 \
+  -n argocd --create-namespace -f argocd/values.yaml --wait
+kubectl apply -f argocd/prsentry.yaml
+
 open http://localhost:8080
 ```
 
-`.env.k3d` is git-ignored, but delete it once the Secret exists so the tokens don't sit in a file.
+Argo CD v3.6.3 (chart 10.20.0) runs with Dex, notifications and the ApplicationSet controller turned off, and checks Git every 60 s. The chart's SHA-256 is `1b0a923d9deba35ea51058434c12c102ea03d6b24e6d496bf44f559b0da01dda` if you want to verify a `helm pull` first.
 
-To change a secret later, write `.env.k3d` again with all four values, then replace the Secret and restart the pods, because they read secrets only when they start:
+Image tags published by CI from step 3 on have amd64 and arm64 variants. The older tag `51bdaf8…` is amd64-only; to run it on an Apple Silicon Mac, build that commit and load it into the cluster: `git -C ../prsentry archive <tag> | docker build -t ghcr.io/pratyush10000/prsentry:<tag> -` and `k3d image import ghcr.io/pratyush10000/prsentry:<tag> -c prsentry`.
+
+### Argo CD UI
+
+```bash
+kubectl -n argocd port-forward svc/argocd-server 8443:443
+argocd admin initial-password -n argocd   # user: admin
+```
+
+Open https://localhost:8443 (self-signed certificate). After changing the password (`argocd account update-password`), delete the `argocd-initial-admin-secret` Secret. The UI is never exposed outside your Mac.
+
+### Secrets
+
+`.env.k3d` is git-ignored, but delete it once the Secret exists so the tokens don't sit in a file. To change a secret later, write `.env.k3d` again with all four values, then replace the Secret and restart the pods, because they read secrets only when they start:
 
 ```bash
 kubectl -n prsentry create secret generic prsentry-secrets --from-env-file=.env.k3d \
@@ -62,6 +91,19 @@ kubectl -n prsentry create secret generic prsentry-secrets --from-env-file=.env.
 rm .env.k3d
 kubectl -n prsentry rollout restart deploy/prsentry-api deploy/prsentry-worker
 ```
+
+### CI deploy key (one-time setup)
+
+```bash
+d=$(mktemp -d) && ssh-keygen -q -t ed25519 -N '' -C prsentry-ci-deploy -f "$d/key"
+gh repo deploy-key add "$d/key.pub" --repo Pratyush10000/prsentry-platform --title 'prsentry CI deploy (write)' --allow-write
+gh secret set PLATFORM_DEPLOY_KEY --env production --repo Pratyush10000/prsentry < "$d/key"
+rm -rf "$d"
+```
+
+The `production` environment in the app repo allows only the `main` branch.
+
+### Webhooks and stopping
 
 GitHub cannot reach `localhost`. To receive real webhooks, forward them from a free [smee.io](https://smee.io) channel: `npx smee-client --url https://smee.io/<channel> --target http://localhost:8080/webhooks/github`.
 
@@ -75,8 +117,8 @@ k3d cluster start prsentry
 ## Plan
 
 1. Trivy image scan in CI, failing the build on serious findings. Done in the app repo.
-2. k3d cluster and Helm chart. This step.
-3. Argo CD deploys this repo to the cluster.
+2. k3d cluster and Helm chart. Done.
+3. Argo CD deploys this repo to the cluster. This step.
 4. Prometheus and Grafana dashboards and alerts.
 5. Worker autoscaling on queue length with KEDA.
 6. Terraform for one-command setup.
