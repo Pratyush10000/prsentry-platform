@@ -1,3 +1,8 @@
+defaultRules:
+  disabled:
+    NodeClockNotSynchronising: true
+    PrometheusMissingRuleEvaluations: true
+
 kubeControllerManager:
   enabled: false
 kubeScheduler:
@@ -85,7 +90,7 @@ grafana:
       limits: {memory: 128Mi}
   resources:
     requests: {cpu: 50m, memory: 256Mi}
-    limits: {memory: 512Mi}
+    limits: {memory: 1Gi}
   ingress:
     enabled: true
     ingressClassName: traefik
