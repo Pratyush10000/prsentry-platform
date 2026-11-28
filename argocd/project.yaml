@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: prsentry
+  namespace: argocd
+spec:
+  description: PRSentry only - manifests from this repo, deployed into the prsentry namespace
+  sourceRepos:
+    - https://github.com/Pratyush10000/prsentry-platform.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: prsentry
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace

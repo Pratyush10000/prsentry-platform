@@ -4,7 +4,7 @@ metadata:
   name: prsentry
   namespace: argocd
 spec:
-  project: default
+  project: prsentry
   source:
     repoURL: https://github.com/Pratyush10000/prsentry-platform.git
     targetRevision: main
