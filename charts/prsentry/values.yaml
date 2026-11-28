@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/pratyush10000/prsentry
-  tag: "61109509f9d4c28569de5f9cf5f8bca6b088169a"
+  tag: "ee9b203854d789ba7249860bf0743ad29bfbe8de"
   pullPolicy: IfNotPresent
 
 existingSecret: prsentry-secrets
