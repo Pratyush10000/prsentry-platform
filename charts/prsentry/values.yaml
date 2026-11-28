@@ -1,0 +1,72 @@
+image:
+  repository: ghcr.io/pratyush10000/prsentry
+  tag: 51bdaf88b93266d020fb0ab1f8db32ec26b09f3d
+  pullPolicy: IfNotPresent
+
+existingSecret: prsentry-secrets
+
+config:
+  PUBLIC_URL: http://localhost:8080
+  AI_BASE_URL: https://api.groq.com/openai/v1
+  AI_MODEL: llama-3.3-70b-versatile
+  POST_COMMENTS: "true"
+  ALLOWED_REPOS: ""
+  JOB_ATTEMPTS: "3"
+  JOB_BACKOFF_MS: "5000"
+  WORKER_CONCURRENCY: "2"
+
+api:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+worker:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+ingress:
+  enabled: true
+  className: traefik
+  host: localhost
+
+mongodb:
+  image: mongo:7
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+
+redis:
+  image: redis:7-alpine
+  resources:
+    requests:
+      cpu: 50m
+      memory: 32Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]

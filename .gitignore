@@ -1,0 +1,12 @@
+.claude/settings.local.json
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+!example.tfvars
+.env
+.env.*
+kubeconfig*
+*.kubeconfig
+.DS_Store

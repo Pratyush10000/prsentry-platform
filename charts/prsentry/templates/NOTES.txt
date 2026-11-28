@@ -1,0 +1,15 @@
+PRSentry is installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Image: {{ include "prsentry.image" . }}
+API replicas: {{ .Values.api.replicas }}, worker replicas: {{ .Values.worker.replicas }}
+
+Dashboard (k3d maps localhost:8080 to the cluster's Traefik ingress):
+  http://localhost:8080
+
+GitHub cannot reach localhost. To receive real webhooks, forward them from a free smee.io channel:
+  npx smee-client --url https://smee.io/<channel> --target http://localhost:8080/webhooks/github
+
+Secrets come from the Secret "{{ .Values.existingSecret }}", which this chart does not create.
+The API reads GITHUB_WEBHOOK_SECRET and ADMIN_TOKEN; the worker reads GITHUB_TOKEN and AI_API_KEY.
+Pods read secrets only at start: after changing the Secret, run
+  kubectl -n {{ .Release.Namespace }} rollout restart deploy/{{ include "prsentry.fullname" . }}-api deploy/{{ include "prsentry.fullname" . }}-worker

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: prsentry
+description: PRSentry AI pull request reviewer (API, worker, MongoDB and Redis)
+type: application
+version: 0.1.0

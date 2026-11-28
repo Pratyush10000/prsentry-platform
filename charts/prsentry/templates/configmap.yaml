@@ -1,0 +1,13 @@
+{{- $defaults := dict
+  "MONGO_URI" (printf "mongodb://%s-mongodb:27017/prsentry" (include "prsentry.fullname" .))
+  "REDIS_URI" (printf "redis://%s-redis:6379" (include "prsentry.fullname" .)) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "prsentry.fullname" . }}-config
+  labels:
+    {{- include "prsentry.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := merge (deepCopy .Values.config) $defaults }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
